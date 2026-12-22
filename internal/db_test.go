@@ -67,6 +67,16 @@ func TestNewRepositoryCreatesDatabaseAndMigrationsPersist(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, table, found)
 	}
+	var journalMode string
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode))
+	assert.Equal(t, "wal", journalMode)
+	var busyTimeout, synchronous, foreignKeys int
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&busyTimeout))
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `PRAGMA synchronous`).Scan(&synchronous))
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys))
+	assert.Equal(t, 5000, busyTimeout)
+	assert.Equal(t, 1, synchronous)
+	assert.Equal(t, 1, foreignKeys)
 	_, err = os.Stat(path)
 	require.NoError(t, err)
 	require.NoError(t, repo.SetLastFetched(ctx, "example.com", time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)))

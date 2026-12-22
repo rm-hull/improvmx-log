@@ -27,11 +27,19 @@ func NewRepository(ctx context.Context, path string) (*Repository, error) {
 	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o755); err != nil {
 		return nil, errors.Wrap(err, "create database directory")
 	}
+	query := url.Values{
+		"_pragma": {
+			"busy_timeout(5000)",
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
+			"foreign_keys(1)",
+		},
+		"_txlock": {"immediate"},
+	}
 	dsn := (&url.URL{
-		Scheme: "file",
-		Path:   absolutePath,
-		RawQuery: "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&" +
-			"_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_txlock=immediate",
+		Scheme:   "file",
+		Path:     absolutePath,
+		RawQuery: query.Encode(),
 	}).String()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
