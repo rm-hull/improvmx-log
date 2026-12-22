@@ -30,31 +30,27 @@ func testLog(id string, eventIDs ...string) improvmx.Log {
 	log := improvmx.Log{
 		ID:        id,
 		CreatedAt: createdAt,
-		Hostname:  stringPointer("mail.example.net"),
-		MessageID: stringPointer("<message@example.net>"),
-		Subject:   stringPointer("Example subject"),
-		Transport: stringPointer("mx"),
-		Sender:    &improvmx.Address{Email: "sender@example.net", Name: stringPointer("Sender")},
+		Hostname:  new("mail.example.net"),
+		MessageID: new("<message@example.net>"),
+		Subject:   new("Example subject"),
+		Transport: new("mx"),
+		Sender:    &improvmx.Address{Email: "sender@example.net", Name: new("Sender")},
 		Recipient: &improvmx.Address{Email: "recipient@example.com"},
-		Forward:   &improvmx.Address{Email: "forward@example.org", Name: stringPointer("Forward")},
+		Forward:   &improvmx.Address{Email: "forward@example.org", Name: new("Forward")},
 	}
 	for i, eventID := range eventIDs {
 		log.Events = append(log.Events, improvmx.Event{
 			ID:        eventID,
-			Code:      intPointer(250),
+			Code:      new(250),
 			CreatedAt: createdAt.Add(time.Duration(i+1) * time.Second),
-			Local:     stringPointer("mx1.improvmx.com"),
-			Message:   stringPointer("Queued"),
-			Server:    stringPointer("mail.example.net"),
-			Status:    stringPointer("QUEUED"),
+			Local:     new("mx1.improvmx.com"),
+			Message:   new("Queued"),
+			Server:    new("mail.example.net"),
+			Status:    new("QUEUED"),
 		})
 	}
 	return log
 }
-
-func stringPointer(value string) *string { return &value }
-
-func intPointer(value int) *int { return &value }
 
 func TestNewRepositoryCreatesDatabaseAndMigrationsPersist(t *testing.T) {
 	ctx := context.Background()
@@ -176,22 +172,27 @@ func TestInsertLogsMapsNestedFieldsAndStoresDomain(t *testing.T) {
 func TestInsertLogsStoresNullOptionalNestedFields(t *testing.T) {
 	ctx := context.Background()
 	repo := openTestRepository(t, filepath.Join(t.TempDir(), "logs.db"))
-	log := testLog("log-null")
+	log := testLog("log-null", "event-null")
+	log.Hostname = nil
 	log.Forward = nil
 	log.Sender.Name = nil
 	log.Recipient.Name = nil
+	log.Events[0].Code = nil
 	if _, _, err := repo.InsertLogs(ctx, "example.com", []improvmx.Log{log}); err != nil {
 		t.Fatalf("InsertLogs() error = %v", err)
 	}
-	var forwardEmail, forwardName, senderName, recipientName sql.NullString
+	var hostname, forwardEmail, forwardName, senderName, recipientName sql.NullString
+	var code sql.NullInt64
 	err := repo.DB().QueryRowContext(ctx, `
-		SELECT forward_email, forward_name, sender_name, recipient_name FROM logs WHERE id = ?`, log.ID).
-		Scan(&forwardEmail, &forwardName, &senderName, &recipientName)
+		SELECT hostname, forward_email, forward_name, sender_name, recipient_name,
+		       (SELECT code FROM events WHERE log_id = logs.id)
+		FROM logs WHERE id = ?`, log.ID).
+		Scan(&hostname, &forwardEmail, &forwardName, &senderName, &recipientName, &code)
 	if err != nil {
 		t.Fatalf("query nullable log fields: %v", err)
 	}
-	if forwardEmail.Valid || forwardName.Valid || senderName.Valid || recipientName.Valid {
-		t.Errorf("nullable fields were not SQL NULL: %#v %#v %#v %#v", forwardEmail, forwardName, senderName, recipientName)
+	if hostname.Valid || code.Valid || forwardEmail.Valid || forwardName.Valid || senderName.Valid || recipientName.Valid {
+		t.Errorf("nullable fields were not SQL NULL: %#v %#v %#v %#v %#v %#v", hostname, code, forwardEmail, forwardName, senderName, recipientName)
 	}
 }
 

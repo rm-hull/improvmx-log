@@ -84,10 +84,10 @@ func (r *Repository) InsertLogs(ctx context.Context, domain string, batch []impr
 			log.ID,
 			domain,
 			formatTimestamp(log.CreatedAt),
-			nullableString(log.Hostname),
-			nullableString(log.MessageID),
-			nullableString(log.Subject),
-			nullableString(log.Transport),
+			nullable(log.Hostname),
+			nullable(log.MessageID),
+			nullable(log.Subject),
+			nullable(log.Transport),
 			addressEmail(log.Forward),
 			addressName(log.Forward),
 			addressEmail(log.Recipient),
@@ -107,12 +107,12 @@ func (r *Repository) InsertLogs(ctx context.Context, domain string, batch []impr
 			result, err := eventStatement.ExecContext(ctx,
 				log.ID,
 				event.ID,
-				nullableInt(event.Code),
+				nullable(event.Code),
 				formatTimestamp(event.CreatedAt),
-				nullableString(event.Local),
-				nullableString(event.Message),
-				nullableString(event.Server),
-				nullableString(event.Status),
+				nullable(event.Local),
+				nullable(event.Message),
+				nullable(event.Server),
+				nullable(event.Status),
 			)
 			if err != nil {
 				return 0, 0, errors.Wrap(err, "insert event")
@@ -167,14 +167,7 @@ func formatTimestamp(timestamp time.Time) string {
 	return timestamp.UTC().Format("2006-01-02T15:04:05Z")
 }
 
-func nullableString(value *string) any {
-	if value == nil {
-		return nil
-	}
-	return *value
-}
-
-func nullableInt(value *int) any {
+func nullable[T any](value *T) any {
 	if value == nil {
 		return nil
 	}
@@ -192,7 +185,7 @@ func addressName(address *improvmx.Address) any {
 	if address == nil {
 		return nil
 	}
-	return nullableString(address.Name)
+	return nullable(address.Name)
 }
 
 func addRowsAffected(total int64, result sql.Result) (int64, error) {
