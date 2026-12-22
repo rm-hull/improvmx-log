@@ -4,6 +4,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var configEnvironment = []string{
@@ -22,9 +25,7 @@ func clearConfigEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range configEnvironment {
 		value, exists := os.LookupEnv(name)
-		if err := os.Unsetenv(name); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.Unsetenv(name))
 		t.Cleanup(func() {
 			if exists {
 				_ = os.Setenv(name, value)
@@ -38,46 +39,26 @@ func clearConfigEnvironment(t *testing.T) {
 func TestLoadDefaults(t *testing.T) {
 	clearConfigEnvironment(t)
 	cfg, err := Load(false)
-	if err != nil {
-		t.Fatalf("Load(false) error = %v", err)
-	}
-	if cfg.BaseURL != "https://api.improvmx.com/v4" {
-		t.Errorf("BaseURL = %q", cfg.BaseURL)
-	}
-	if cfg.RequestsPerMinute != 25 {
-		t.Errorf("RequestsPerMinute = %d, want 25", cfg.RequestsPerMinute)
-	}
-	if cfg.DBPath != "./data/improvmx-log.db" {
-		t.Errorf("DBPath = %q", cfg.DBPath)
-	}
-	if cfg.SyncSchedule != "*/15 * * * *" {
-		t.Errorf("SyncSchedule = %q", cfg.SyncSchedule)
-	}
-	if cfg.SyncOverlap.String() != "120h0m0s" {
-		t.Errorf("SyncOverlap = %s", cfg.SyncOverlap)
-	}
-	if cfg.ListenAddr != ":8080" || cfg.LogLevel != "info" {
-		t.Errorf("ListenAddr, LogLevel = %q, %q", cfg.ListenAddr, cfg.LogLevel)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "https://api.improvmx.com/v4", cfg.BaseURL)
+	assert.Equal(t, 25, cfg.RequestsPerMinute)
+	assert.Equal(t, "./data/improvmx-log.db", cfg.DBPath)
+	assert.Equal(t, "*/15 * * * *", cfg.SyncSchedule)
+	assert.Equal(t, "120h0m0s", cfg.SyncOverlap.String())
+	assert.Equal(t, ":8080", cfg.ListenAddr)
+	assert.Equal(t, "info", cfg.LogLevel)
 }
 
 func TestLoadRequiresCredentialsAndNormalizesDomains(t *testing.T) {
 	clearConfigEnvironment(t)
-	if _, err := Load(true); err == nil {
-		t.Fatal("Load(true) error = nil, want required-value errors")
-	}
+	_, err := Load(true)
+	assert.Error(t, err)
 	t.Setenv("IMPROVMX_API_KEY", "  secret  ")
 	t.Setenv("IMPROVMX_DOMAINS", " Example.com,example.org,,EXAMPLE.COM ")
 	cfg, err := Load(true)
-	if err != nil {
-		t.Fatalf("Load(true) error = %v", err)
-	}
-	if cfg.APIKey != "secret" {
-		t.Errorf("APIKey = %q, want trimmed key", cfg.APIKey)
-	}
-	if got, want := strings.Join(cfg.Domains, ","), "example.com,example.org"; got != want {
-		t.Errorf("Domains = %q, want %q", got, want)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "secret", cfg.APIKey)
+	assert.Equal(t, "example.com,example.org", strings.Join(cfg.Domains, ","))
 }
 
 func TestLoadReportsAllValidationErrors(t *testing.T) {
@@ -86,12 +67,8 @@ func TestLoadReportsAllValidationErrors(t *testing.T) {
 	t.Setenv("SYNC_OVERLAP", "-1h")
 	t.Setenv("LOG_LEVEL", "verbose")
 	_, err := Load(true)
-	if err == nil {
-		t.Fatal("Load(true) error = nil, want validation errors")
-	}
+	require.Error(t, err)
 	for _, want := range []string{"IMPROVMX_API_KEY", "IMPROVMX_DOMAINS", "IMPROVMX_REQUESTS_PER_MINUTE", "SYNC_OVERLAP", "LOG_LEVEL"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not contain %q", err, want)
-		}
+		assert.ErrorContains(t, err, want)
 	}
 }
