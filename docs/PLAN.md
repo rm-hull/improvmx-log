@@ -252,6 +252,10 @@ Register an empty `/api/v1` route group for later. The placeholder page must not
 
 Every step ends with `make ci` green (`gofumpt`, `go vet`, `golangci-lint run`, `go test -race ./...`, and `css-check` from S6). The race detector needs CGO, so do not set `CGO_ENABLED=0` for tests.
 
+The GitHub Actions `build.yml` follows the CI structure used by `cf-tunnel-sync`, adapted to this repository: set up the Go and Node toolchains, install locked npm dependencies with `npm ci`, check module downloads and tidy state, install Go tools, run formatting, vet, lint, race-enabled tests with coverage and JUnit reporting, upload test artifacts and best-effort coverage, and verify generated CSS. Keep the workflow's formatter and CSS commands consistent with `make fmt` and `make css-check`; pin workflow actions in `.github/workflows/actions.lock`.
+
+The GitHub Actions `release.yml` follows `cf-tunnel-sync`'s release process: manual dispatch, serialized runs, a `svu`-selected next version tag pushed by the workflow, and GoReleaser only when a release is needed. Match its GitHub release/prerelease and changelog behavior, GHCR version and `latest` tags, and Docker metadata, adapting project-specific names and descriptions; pin all actions in `.github/workflows/actions.lock`.
+
 ### S1: Scaffold
 - **Tests:** `version` prints version and commit; unknown command errors; config defaults, required values, domain trimming, all errors reported together; logger emits JSON and respects `LOG_LEVEL`.
 - **Build:** `go.mod`, layout, `Makefile` (`build test lint fmt vet ci tools clean`), lint config, `build.yml`, `AGENTS.md`, `main.go`, `cmd/version.go`, `internal/config`, `internal/logx`.
