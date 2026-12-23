@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stdErrors "errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	cockroacherrors "github.com/cockroachdb/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
@@ -249,6 +251,25 @@ func TestFetchPagesHonorsContextCancellationWhileWaitingForRateLimit(t *testing.
 	err = client.FetchPages(ctx, "example.com", nil, func([]Log) error { return nil })
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Zero(t, requests.Load())
+}
+
+func TestFetchPagesPreservesCockroachErrorDetails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"logs":[]}`)
+	}))
+	defer server.Close()
+	client := newTestClient(t, server.URL, nil)
+	wantErr := stdErrors.New("page processing failed")
+
+	err := client.FetchPages(context.Background(), "example.com", nil, func([]Log) error {
+		return wantErr
+	})
+	require.ErrorIs(t, err, wantErr)
+	var safeDetails []string
+	for _, detail := range cockroacherrors.GetAllSafeDetails(err) {
+		safeDetails = append(safeDetails, detail.SafeDetails...)
+	}
+	assert.Contains(t, strings.Join(safeDetails, "\n"), "client.go")
 }
 
 func TestFetchPagesDecodesNullFieldsAndIgnoresUnknownFields(t *testing.T) {

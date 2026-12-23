@@ -3,8 +3,6 @@ package improvmx
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/hashicorp/go-retryablehttp"
 	"golang.org/x/time/rate"
 )
@@ -26,10 +25,10 @@ type Client struct {
 func NewClient(apiKey, baseURL string, limiter *rate.Limiter, onAttempt func(code string)) (*Client, error) {
 	parsedURL, err := url.Parse(baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse ImprovMX base URL: %w", err)
+		return nil, errors.Wrap(err, "parse ImprovMX base URL")
 	}
 	if (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-		return nil, fmt.Errorf("invalid ImprovMX base URL %q", baseURL)
+		return nil, errors.Newf("invalid ImprovMX base URL %q", baseURL)
 	}
 	if limiter == nil {
 		limiter = rate.NewLimiter(rate.Inf, 1)
@@ -89,22 +88,22 @@ func (c *Client) FetchPages(ctx context.Context, domain string, after *time.Time
 		requestURL := c.requestURL(domain, after, cursor)
 		request, err := retryablehttp.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 		if err != nil {
-			return fmt.Errorf("create ImprovMX request: %w", err)
+			return errors.Wrap(err, "create ImprovMX request")
 		}
 		request.SetBasicAuth("api", c.apiKey)
 		request.Header.Set("Accept", "application/json")
 
 		response, err := c.retryClient.Do(request)
 		if err != nil {
-			return fmt.Errorf("request ImprovMX logs: %w", redactedError{err: err, secret: c.apiKey})
+			return errors.Wrapf(redactedError{err: err, secret: c.apiKey}, "request ImprovMX logs")
 		}
 		if response.StatusCode != http.StatusOK {
 			message, readErr := readErrorMessage(response.Body)
 			_ = response.Body.Close()
 			if readErr != nil {
-				return fmt.Errorf("read ImprovMX error response: %s", c.redact(readErr.Error()))
+				return errors.Newf("%s", "read ImprovMX error response: "+c.redact(readErr.Error()))
 			}
-			return fmt.Errorf("ImprovMX API returned status %d: %s", response.StatusCode, c.redact(message))
+			return errors.Newf("ImprovMX API returned status %d: %s", response.StatusCode, c.redact(message))
 		}
 
 		var page struct {
@@ -114,16 +113,16 @@ func (c *Client) FetchPages(ctx context.Context, domain string, after *time.Time
 		decodeErr := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&page)
 		_ = response.Body.Close()
 		if decodeErr != nil {
-			return fmt.Errorf("decode ImprovMX response: %w", decodeErr)
+			return errors.Wrap(decodeErr, "decode ImprovMX response")
 		}
 		if err := yield(page.Logs); err != nil {
-			return fmt.Errorf("process ImprovMX logs page: %w", redactedError{err: err, secret: c.apiKey})
+			return errors.Wrapf(redactedError{err: err, secret: c.apiKey}, "process ImprovMX logs page")
 		}
 		if page.NextCursor == "" {
 			return nil
 		}
 		if _, ok := seenCursors[page.NextCursor]; ok {
-			return fmt.Errorf("ImprovMX API repeated cursor %q", page.NextCursor)
+			return errors.Newf("ImprovMX API repeated cursor %q", page.NextCursor)
 		}
 		seenCursors[page.NextCursor] = struct{}{}
 		cursor = page.NextCursor
