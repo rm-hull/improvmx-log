@@ -86,7 +86,7 @@ func TestRunDaemonCancellationShutsDownHTTPServer(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		result <- runDaemon(ctx, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+		result <- runDaemon(ctx, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), "test-version")
 	}()
 
 	select {

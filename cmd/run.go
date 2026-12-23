@@ -23,7 +23,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-func newRunCommand() *cobra.Command {
+func newRunCommand(version string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "run",
 		Short: "Run the scheduled sync service",
@@ -35,12 +35,12 @@ func newRunCommand() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(command.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runDaemon(ctx, cfg, slog.Default())
+			return runDaemon(ctx, cfg, slog.Default(), version)
 		},
 	}
 }
 
-func runDaemon(ctx context.Context, cfg config.Config, logger *slog.Logger) (runErr error) {
+func runDaemon(ctx context.Context, cfg config.Config, logger *slog.Logger, version string) (runErr error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -76,7 +76,7 @@ func runDaemon(ctx context.Context, cfg config.Config, logger *slog.Logger) (run
 		return errors.Wrap(err, "create ImprovMX client")
 	}
 	service := syncservice.NewWithObserver(client, repository, cfg.SyncOverlap, logger, time.Now, serviceMetrics)
-	handler, err := web.NewServer(repository.DB(), registry, logger)
+	handler, err := web.NewServer(repository.DB(), registry, logger, version)
 	if err != nil {
 		return errors.Wrap(err, "create HTTP server")
 	}
