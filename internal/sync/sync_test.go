@@ -59,7 +59,8 @@ func TestSyncFirstRunPersistsLogsAndStructuredSummary(t *testing.T) {
 	var logCount, eventCount int
 	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT domain FROM logs WHERE id = ?`, log.ID).Scan(&domain))
 	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM logs WHERE id = ?`, log.ID).Scan(&logCount))
-	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE log_id = ?`, log.ID).Scan(&eventCount))
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM events e JOIN logs l ON l.pk = e.log_id WHERE l.id = ?`, log.ID).Scan(&eventCount))
 	assert.Equal(t, "example.com", domain)
 	assert.Equal(t, 1, logCount)
 	assert.Equal(t, 1, eventCount)
@@ -153,7 +154,8 @@ func TestSyncRerunDoesNotInsertDuplicateLogsOrEvents(t *testing.T) {
 
 	var logCount, eventCount int
 	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM logs WHERE id = ?`, log.ID).Scan(&logCount))
-	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE log_id = ?`, log.ID).Scan(&eventCount))
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM events e JOIN logs l ON l.pk = e.log_id WHERE l.id = ?`, log.ID).Scan(&eventCount))
 	assert.Equal(t, 1, logCount)
 	assert.Equal(t, 1, eventCount)
 	lastFetched, err := repo.LastFetched(ctx, "example.com")

@@ -104,6 +104,7 @@ internal/
   improvmx/                # API client and response types
   db.go                    # package internal: Repository
   migrations/00001_init.sql
+  migrations/00002_logs_surrogate_pk.sql
   sync/                    # fetch-and-store service
   metrics/                 # collectors on an injected *prometheus.Registry
   web/                     # server.go, templates/, static/, assets/tailwind.css
@@ -120,12 +121,12 @@ Also: `Makefile`, `Dockerfile`, `Dockerfile.goreleaser`, `.goreleaser.yaml`, `do
 
 ## 6. Data model
 
-`internal/migrations/00001_init.sql` (goose):
+`internal/migrations/00001_init.sql` has already been applied and must not be edited. Add `internal/migrations/00002_logs_surrogate_pk.sql` to migrate existing databases to the schema below. The migration must preserve all existing log, event, and settings data and retain each event's parent association. This is the final schema after the new migration:
 
 ```sql
--- +goose Up
 CREATE TABLE logs (
-    id              TEXT PRIMARY KEY,
+    pk              INTEGER PRIMARY KEY AUTOINCREMENT,
+    id              TEXT NOT NULL UNIQUE, -- the API's log id
     domain          TEXT NOT NULL,  -- from IMPROVMX_DOMAINS, not the API response
     created_at      TEXT NOT NULL,
     hostname        TEXT,
@@ -144,7 +145,7 @@ CREATE INDEX idx_logs_created_at ON logs(created_at);
 
 CREATE TABLE events (
     pk         INTEGER PRIMARY KEY AUTOINCREMENT,
-    log_id     TEXT NOT NULL REFERENCES logs(id) ON DELETE CASCADE,
+    log_id     INTEGER NOT NULL REFERENCES logs(pk) ON DELETE CASCADE,
     id         TEXT NOT NULL,   -- the API's event id; unique only within a log
     code       INTEGER,
     created_at TEXT NOT NULL,
@@ -159,18 +160,15 @@ CREATE TABLE settings (
     domain       TEXT PRIMARY KEY,
     last_fetched TEXT NOT NULL
 );
-
--- +goose Down
-DROP TABLE settings;
-DROP TABLE events;
-DROP TABLE logs;
 ```
 
+- `logs.pk` is the internal auto-incrementing primary key; `logs.id` is the ImprovMX log id and remains unique.
+- `events.log_id` references `logs.pk`, not the API id. The repository must resolve the parent `pk` for both newly inserted logs and logs that already exist.
 - `domain` is the domain whose endpoint returned the log. It is stored on each row (no separate `domains` table) and is the only column not taken from the response. Do not derive it from email addresses.
 - Timestamps are stored as UTC RFC3339 (`2006-01-02T15:04:05Z`) so they sort as text.
 - `UNIQUE (log_id, id)` is essential: the overlap window re-fetches logs, and without it events would be duplicated.
 - `settings` has one row per domain, created on that domain's first successful sync. No row means never fetched. Rows for domains removed from the config are left alone.
-- Never edit an applied migration; add a new one.
+- Never edit an applied migration; add a new one. The new migration must also preserve the existing indexes and cascade-delete behavior.
 
 **Repository** (`internal/db.go`):
 
@@ -184,7 +182,7 @@ Close() error
 ```
 
 - Driver name `sqlite` (goose dialect `sqlite3`). DSN options: `?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_txlock=immediate`. The DB reference uses `mattn` DSN syntax; do not copy it.
-- `InsertLogs`: prepared statements inside one transaction, `INSERT ... ON CONFLICT DO NOTHING` for both tables (not `INSERT OR IGNORE`, which hides other constraint errors). Counts come from `RowsAffected`. Roll back on any error.
+- `InsertLogs`: prepared statements inside one transaction, `INSERT ... ON CONFLICT DO NOTHING` for both tables (not `INSERT OR IGNORE`, which hides other constraint errors). Use `INSERT ... RETURNING pk` to get the key for a new log; when a duplicate API `id` returns no row, select the existing `pk`. Use the key for event inserts; count new logs from returned rows and events from `RowsAffected`. Roll back on any error.
 - **Insert events even when the parent log already exists**, so newly arrived events on a known log are captured. Existing rows are never updated.
 
 ---
@@ -275,17 +273,35 @@ Every step ends with `make ci` green (`gofumpt`, `go vet`, `golangci-lint run`, 
 - **Gate (AUTO):** `make ci`.
 - **Gate (HUMAN):** with a real key, `go run . sync` inserts rows; `settings` has a row per domain; a second run inserts no duplicates; compare the row count with the ImprovMX dashboard.
 
-### S5: Daemon, health and metrics
+### S5: Surrogate log primary key migration
+- **Tests** (temporary database initialized with the existing `00001` schema and representative logs, events, and settings): migration preserves all values and event-to-log associations; new `logs.pk` values are generated; `logs.id` remains unique; `events.log_id` references `logs.pk`; foreign keys and cascade deletes work; repeated sync inserts no duplicates and new events for existing logs are stored.
+- **Build:** add `internal/migrations/00002_logs_surrogate_pk.sql`; update `internal/db.go` and repository tests to use `logs.pk` for event references, obtaining new keys with `RETURNING pk` and looking up only on duplicate log IDs.
+- **Gate (AUTO):** `make ci`.
+- **Gate (HUMAN):** stop the service, back up the existing database, run the migration via `go run . sync`, and verify integrity, foreign keys, schema, and preserved records. Commands (run from the project directory; the missing-row checks must return zero):
+  ```sh
+  db="${DB_PATH:-./data/improvmx-log.db}"
+  backup="${db}.pre-surrogate-pk.$(date +%Y%m%d%H%M%S)"
+  sqlite3 "$db" ".backup '$backup'"
+  go run . sync
+  sqlite3 "$db" "ATTACH DATABASE '$backup' AS snapshot_db;
+  PRAGMA integrity_check; PRAGMA foreign_key_check;
+  PRAGMA table_info(logs); PRAGMA foreign_key_list(events);
+  SELECT count(*) AS missing_logs FROM snapshot_db.logs original LEFT JOIN main.logs migrated ON migrated.id = original.id WHERE migrated.pk IS NULL;
+  SELECT count(*) AS missing_events FROM snapshot_db.events original JOIN snapshot_db.logs original_log ON original.log_id = original_log.id LEFT JOIN main.logs migrated_log ON migrated_log.id = original_log.id LEFT JOIN main.events migrated_event ON migrated_event.log_id = migrated_log.pk AND migrated_event.id = original.id WHERE migrated_event.pk IS NULL;
+  SELECT count(*) AS missing_settings FROM snapshot_db.settings original LEFT JOIN main.settings migrated ON migrated.domain = original.domain AND migrated.last_fetched = original.last_fetched WHERE migrated.domain IS NULL;"
+  ```
+
+### S6: Daemon, health and metrics
 - **Tests:** `/healthz` 200, and 503 with the database closed; `/metrics` exposes every metric in §9; a sync updates them; overlapping triggers are skipped; cancelling the context shuts down cleanly; `healthcheck` exit codes.
 - **Build:** `internal/metrics`, `internal/web/server.go`, `cmd/run.go`, `cmd/healthcheck.go`.
 - **Gate (AUTO):** `make ci`.
 
-### S6: Gin UI foundation and Tailwind
+### S7: Gin UI foundation and Tailwind
 - **Tests:** `/` returns 200 HTML and contains no log data; the CSS is served.
 - **Build:** template, `assets/tailwind.css`, committed `static/app.css`, `package.json`, `tools/tailwind.version`, `make css css-check`.
 - **Gate (AUTO):** `make ci`.
 
-### S7: Packaging and release
+### S8: Packaging and release
 - **Build:**
   - `Dockerfile`: multi-stage, `golang:1.27` to `gcr.io/distroless/static:nonroot`, `CGO_ENABLED=0`, version ldflags, `WORKDIR /app`, `ENV DB_PATH=/data/improvmx-log.db GIN_MODE=release`, `VOLUME /data`, `EXPOSE 8080`, `ENTRYPOINT ["./improvmx-log"]`, `CMD ["run"]`, `HEALTHCHECK CMD ["./improvmx-log","healthcheck"]`.
   - `/data` must be owned by UID `65532` in **both** Dockerfiles (create it in a helper stage and `COPY --chown`; distroless has no shell).
