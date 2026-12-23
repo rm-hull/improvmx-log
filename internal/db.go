@@ -73,11 +73,17 @@ func (r *Repository) InsertLogs(ctx context.Context, domain string, batch []impr
 			id, domain, created_at, hostname, message_id, subject, transport,
 			forward_email, forward_name, recipient_email, recipient_name, sender_email, sender_name
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT DO NOTHING`)
+		ON CONFLICT DO NOTHING
+		RETURNING pk`)
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "prepare log insert")
 	}
 	defer logStatement.Close()
+	logPKStatement, err := tx.PrepareContext(ctx, `SELECT pk FROM logs WHERE id = ?`)
+	if err != nil {
+		return 0, 0, errors.Wrap(err, "prepare existing log primary key query")
+	}
+	defer logPKStatement.Close()
 	eventStatement, err := tx.PrepareContext(ctx, `
 		INSERT INTO events (log_id, id, code, created_at, local, message, server, status)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -88,7 +94,8 @@ func (r *Repository) InsertLogs(ctx context.Context, domain string, batch []impr
 	defer eventStatement.Close()
 
 	for _, log := range batch {
-		result, err := logStatement.ExecContext(ctx,
+		var logPK int64
+		err := logStatement.QueryRowContext(ctx,
 			log.ID,
 			domain,
 			formatTimestamp(log.CreatedAt),
@@ -102,18 +109,20 @@ func (r *Repository) InsertLogs(ctx context.Context, domain string, batch []impr
 			addressName(log.Recipient),
 			addressEmail(log.Sender),
 			addressName(log.Sender),
-		)
-		if err != nil {
+		).Scan(&logPK)
+		if errors.Is(err, sql.ErrNoRows) {
+			if err := logPKStatement.QueryRowContext(ctx, log.ID).Scan(&logPK); err != nil {
+				return 0, 0, errors.Wrap(err, "query existing log primary key")
+			}
+		} else if err != nil {
 			return 0, 0, errors.Wrap(err, "insert log")
-		}
-		logs, err = addRowsAffected(logs, result)
-		if err != nil {
-			return 0, 0, errors.Wrap(err, "count inserted logs")
+		} else {
+			logs++
 		}
 
 		for _, event := range log.Events {
 			result, err := eventStatement.ExecContext(ctx,
-				log.ID,
+				logPK,
 				event.ID,
 				nullable(event.Code),
 				formatTimestamp(event.CreatedAt),

@@ -122,16 +122,18 @@ func TestInsertLogsMapsNestedFieldsAndStoresDomain(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), logs)
 	assert.Equal(t, int64(1), events)
+	var logPK int64
 	var domain, createdAt, hostname, messageID, subject, transport string
 	var forwardEmail, forwardName, recipientEmail, senderEmail, senderName string
 	err = repo.DB().QueryRowContext(ctx, `
-		SELECT domain, created_at, hostname, message_id, subject, transport,
+		SELECT pk, domain, created_at, hostname, message_id, subject, transport,
 		       forward_email, forward_name, recipient_email, sender_email, sender_name
 		FROM logs WHERE id = ?`, log.ID).Scan(
-		&domain, &createdAt, &hostname, &messageID, &subject, &transport,
+		&logPK, &domain, &createdAt, &hostname, &messageID, &subject, &transport,
 		&forwardEmail, &forwardName, &recipientEmail, &senderEmail, &senderName,
 	)
 	require.NoError(t, err)
+	assert.Positive(t, logPK)
 	assert.Equal(t, "example.com", domain)
 	assert.Equal(t, "2026-12-01T12:00:00Z", createdAt)
 	assert.Equal(t, "mail.example.net", hostname)
@@ -146,8 +148,11 @@ func TestInsertLogsMapsNestedFieldsAndStoresDomain(t *testing.T) {
 	var eventCreatedAt, local, message, server, status string
 	var code int
 	err = repo.DB().QueryRowContext(ctx, `
-		SELECT code, created_at, local, message, server, status FROM events WHERE log_id = ? AND id = ?`,
-		log.ID, "event-1").Scan(&code, &eventCreatedAt, &local, &message, &server, &status)
+		SELECT e.code, e.created_at, e.local, e.message, e.server, e.status
+		FROM events e JOIN logs l ON l.pk = e.log_id
+		WHERE l.id = ? AND e.id = ?`, log.ID, "event-1").Scan(
+		&code, &eventCreatedAt, &local, &message, &server, &status,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, 250, code)
 	assert.Equal(t, "2026-12-01T12:00:01Z", eventCreatedAt)
@@ -172,7 +177,7 @@ func TestInsertLogsStoresNullOptionalNestedFields(t *testing.T) {
 	var code sql.NullInt64
 	err = repo.DB().QueryRowContext(ctx, `
 		SELECT hostname, forward_email, forward_name, sender_name, recipient_name,
-		       (SELECT code FROM events WHERE log_id = logs.id)
+		       (SELECT code FROM events WHERE log_id = logs.pk)
 		FROM logs WHERE id = ?`, log.ID).
 		Scan(&hostname, &forwardEmail, &forwardName, &senderName, &recipientName, &code)
 	require.NoError(t, err)
@@ -192,11 +197,22 @@ func TestInsertLogsIsIdempotentAndCapturesLateEvents(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), logs)
 	assert.Equal(t, int64(1), events)
+	var logPK int64
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT pk FROM logs WHERE id = ?`, initial.ID).Scan(&logPK))
+	assert.Positive(t, logPK)
+
 	withLateEvent := testLog("log-1", "event-1", "event-2")
 	logs, events, err = repo.InsertLogs(ctx, "example.com", []improvmx.Log{withLateEvent})
 	require.NoError(t, err)
 	assert.Zero(t, logs)
 	assert.Equal(t, int64(1), events)
+	var currentLogPK int64
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT pk FROM logs WHERE id = ?`, initial.ID).Scan(&currentLogPK))
+	assert.Equal(t, logPK, currentLogPK)
+	var storedEvents int
+	require.NoError(t, repo.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE log_id = ?`, logPK).Scan(&storedEvents))
+	assert.Equal(t, 2, storedEvents)
+
 	logs, events, err = repo.InsertLogs(ctx, "example.com", []improvmx.Log{withLateEvent})
 	require.NoError(t, err)
 	assert.Zero(t, logs)
