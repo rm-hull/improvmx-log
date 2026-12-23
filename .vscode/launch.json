@@ -9,6 +9,42 @@
 			"program": "${workspaceFolder}",
 			"cwd": "${workspaceFolder}",
 			"args": ["sync"]
+		},
+		{
+			"name": "Sync (full)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}",
+			"cwd": "${workspaceFolder}",
+			"args": ["sync", "--full"]
+		},
+		{
+			"name": "Run",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}",
+			"cwd": "${workspaceFolder}",
+			"args": ["run"]
+		},
+		{
+			"name": "Healthcheck",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}",
+			"cwd": "${workspaceFolder}",
+			"args": ["healthcheck"]
+		},
+		{
+			"name": "Version",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}",
+			"cwd": "${workspaceFolder}",
+			"args": ["version"]
 		}
 	]
 }

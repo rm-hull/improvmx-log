@@ -33,4 +33,4 @@ go.work.sum
 # .idea/
 # .vscode/
 
-data/improvmx-log.db
+data/
