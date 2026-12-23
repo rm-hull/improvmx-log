@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -43,7 +44,7 @@ func NewClient(apiKey, baseURL string, limiter *rate.Limiter, onAttempt func(cod
 	}
 	retryClient := retryablehttp.NewClient()
 	retryClient.HTTPClient = httpClient
-	retryClient.Logger = quietLogger{}
+	retryClient.Logger = retrySlogLogger{logger: slog.Default()}
 	retryClient.RetryMax = 5
 	retryClient.RetryWaitMin = 100 * time.Millisecond
 	retryClient.RetryWaitMax = 2 * time.Second
@@ -206,6 +207,22 @@ func (t rateLimitedTransport) RoundTrip(request *http.Request) (*http.Response, 
 	return t.base.RoundTrip(request)
 }
 
-type quietLogger struct{}
+type retrySlogLogger struct {
+	logger *slog.Logger
+}
 
-func (quietLogger) Printf(string, ...interface{}) {}
+func (l retrySlogLogger) Debug(message string, keysAndValues ...any) {
+	l.logger.Debug(message, keysAndValues...)
+}
+
+func (l retrySlogLogger) Info(message string, keysAndValues ...any) {
+	l.logger.Info(message, keysAndValues...)
+}
+
+func (l retrySlogLogger) Warn(message string, keysAndValues ...any) {
+	l.logger.Warn(message, keysAndValues...)
+}
+
+func (l retrySlogLogger) Error(message string, keysAndValues ...any) {
+	l.logger.Error(message, keysAndValues...)
+}
