@@ -32,10 +32,43 @@ dockers_v2:
       - default
     dockerfile: Dockerfile.goreleaser
     images:
-      - ghcr.io/rm-hull/improvmx-log
+      - "{{ .Env.REGISTRY }}/{{ .Env.IMAGE_NAME }}"
     tags:
       - "{{ .Version }}"
-      - "{{ if not .IsPrerelease }}latest{{ end }}"
+      - latest
     platforms:
       - linux/amd64
       - linux/arm64
+    labels:
+      "org.opencontainers.image.title": "{{ .ProjectName }}"
+      "org.opencontainers.image.description": "Synchronize ImprovMX email delivery logs to SQLite"
+      "org.opencontainers.image.version": "{{ .Version }}"
+      "org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "org.opencontainers.image.created": "{{ .Date }}"
+      "org.opencontainers.image.source": "https://github.com/{{ .Env.IMAGE_NAME }}"
+      "org.opencontainers.image.url": "https://github.com/{{ .Env.IMAGE_NAME }}"
+
+release:
+  github:
+    owner: rm-hull
+    name: improvmx-log
+  prerelease: auto
+
+changelog:
+  use: github
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 100
+    - title: Bug fixes
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 200
+    - title: Others
+      order: 999
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"

@@ -69,4 +69,4 @@ docker run --rm improvmx-log:local version
 
 ## Releases
 
-Pushing a `v*` tag runs GoReleaser. It publishes platform-specific archives and multi-platform `linux/amd64` and `linux/arm64` images to `ghcr.io/rm-hull/improvmx-log`; stable releases also update the `latest` image tag.
+Run the `Release` workflow manually from GitHub Actions. It uses `svu` to choose and push the next semantic version tag from the commit history, skips GoReleaser when there is no version bump, and publishes platform-specific archives plus multi-platform `linux/amd64` and `linux/arm64` images to `ghcr.io/<owner>/improvmx-log`. Published images receive both the version tag and `latest`; GoReleaser classifies prereleases automatically and groups changelog entries by feature, bug fix, and other commits.
