@@ -187,7 +187,7 @@ func TestFetchPagesDoesNotRetryUnauthorized(t *testing.T) {
 
 func TestFetchPagesRedactsAPIKeyFromErrorsAndLogs(t *testing.T) {
 	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
+	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	previous := slog.Default()
 	slog.SetDefault(logger)
 	t.Cleanup(func() { slog.SetDefault(previous) })
@@ -206,6 +206,7 @@ func TestFetchPagesRedactsAPIKeyFromErrorsAndLogs(t *testing.T) {
 	assert.ErrorContains(t, err, "403")
 	assert.ErrorContains(t, err, "bad key")
 	assert.NotContains(t, err.Error(), testAPIKey)
+	assert.Contains(t, output.String(), `"msg":"performing request"`)
 	assert.NotContains(t, output.String(), testAPIKey)
 }
 

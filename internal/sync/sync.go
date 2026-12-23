@@ -19,17 +19,27 @@ type Store interface {
 	SetLastFetched(context.Context, string, time.Time) error
 }
 
+type Observer interface {
+	SyncRun(time.Duration, error)
+	DomainSync(string, time.Time, int64, int64, error)
+}
+
 const syncTimeout = 10 * time.Minute
 
 type Service struct {
-	fetcher LogFetcher
-	store   Store
-	overlap time.Duration
-	logger  *slog.Logger
-	now     func() time.Time
+	fetcher  LogFetcher
+	store    Store
+	overlap  time.Duration
+	logger   *slog.Logger
+	now      func() time.Time
+	observer Observer
 }
 
 func New(fetcher LogFetcher, store Store, overlap time.Duration, logger *slog.Logger, now func() time.Time) *Service {
+	return NewWithObserver(fetcher, store, overlap, logger, now, nil)
+}
+
+func NewWithObserver(fetcher LogFetcher, store Store, overlap time.Duration, logger *slog.Logger, now func() time.Time, observer Observer) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -37,19 +47,25 @@ func New(fetcher LogFetcher, store Store, overlap time.Duration, logger *slog.Lo
 		now = time.Now
 	}
 	return &Service{
-		fetcher: fetcher,
-		store:   store,
-		overlap: overlap,
-		logger:  logger,
-		now:     now,
+		fetcher:  fetcher,
+		store:    store,
+		overlap:  overlap,
+		logger:   logger,
+		now:      now,
+		observer: observer,
 	}
 }
 
-func (s *Service) Sync(ctx context.Context, domains []string, full bool) error {
+func (s *Service) Sync(ctx context.Context, domains []string, full bool) (syncErr error) {
+	runStarted := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
+	defer func() {
+		if s.observer != nil {
+			s.observer.SyncRun(time.Since(runStarted), syncErr)
+		}
+	}()
 
-	var syncErr error
 	for _, domain := range domains {
 		started := s.now().UTC()
 		durationStarted := time.Now()
@@ -100,6 +116,9 @@ func (s *Service) Sync(ctx context.Context, domains []string, full bool) error {
 			"after", formatAfter(after),
 			"duration_ms", time.Since(durationStarted).Milliseconds(),
 		)
+		if s.observer != nil {
+			s.observer.DomainSync(domain, started, logsInserted, eventsInserted, domainErr)
+		}
 	}
 	return syncErr
 }

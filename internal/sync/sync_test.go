@@ -6,11 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	dto "github.com/prometheus/client_model/go"
 	rootinternal "github.com/rm-hull/improvmx-log/internal"
 	"github.com/rm-hull/improvmx-log/internal/improvmx"
+	"github.com/rm-hull/improvmx-log/internal/metrics"
 	syncservice "github.com/rm-hull/improvmx-log/internal/sync"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,6 +81,61 @@ func TestSyncFirstRunPersistsLogsAndStructuredSummary(t *testing.T) {
 	assert.Equal(t, float64(1), summary["events_inserted"])
 	assert.Nil(t, summary["after"])
 	assert.Contains(t, summary, "duration_ms")
+}
+
+func TestSyncUpdatesPrometheusMetrics(t *testing.T) {
+	ctx := t.Context()
+	repo, err := rootinternal.NewRepository(ctx, t.TempDir()+"/sync.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, repo.Close()) })
+
+	started := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	log := improvmx.Log{
+		ID:        "metric-log",
+		CreatedAt: started.Add(-time.Hour),
+		Events: []improvmx.Event{{
+			ID:        "metric-event",
+			CreatedAt: started.Add(-time.Hour + time.Second),
+		}},
+	}
+	fetcher := fetcherFunc(func(_ context.Context, _ string, _ *time.Time, yield func([]improvmx.Log) error) error {
+		return yield([]improvmx.Log{log})
+	})
+	registry := prometheus.NewRegistry()
+	serviceMetrics, err := metrics.New(registry)
+	require.NoError(t, err)
+	serviceMetrics.InitializeDomain("example.com", nil)
+	service := syncservice.NewWithObserver(fetcher, repo, time.Hour, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), func() time.Time { return started }, serviceMetrics)
+
+	require.NoError(t, service.Sync(ctx, []string{"example.com"}, false))
+	response := httptest.NewRecorder()
+	promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+	body := response.Body.String()
+	assert.Contains(t, body, `improvmx_sync_runs_total{result="success"} 1`)
+	assert.Contains(t, body, `improvmx_sync_last_success_timestamp_seconds{domain="example.com"}`)
+	assert.Contains(t, body, `improvmx_logs_inserted_total{domain="example.com"} 1`)
+	assert.Contains(t, body, `improvmx_events_inserted_total{domain="example.com"} 1`)
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	assert.Equal(t, float64(started.Unix()), gaugeValue(t, families, "improvmx_sync_last_success_timestamp_seconds", "example.com"))
+}
+
+func gaugeValue(t *testing.T, families []*dto.MetricFamily, name, domain string) float64 {
+	t.Helper()
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "domain" && label.GetValue() == domain {
+					return metric.GetGauge().GetValue()
+				}
+			}
+		}
+	}
+	require.Fail(t, "metric label not found", "%s domain=%s", name, domain)
+	return 0
 }
 
 func TestSyncUsesDomainLastFetchedMinusOverlap(t *testing.T) {
