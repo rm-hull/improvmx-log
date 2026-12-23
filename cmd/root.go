@@ -20,5 +20,6 @@ func NewRootCmd(version, commit string) *cobra.Command {
 		},
 	}
 	root.AddCommand(newVersionCommand(version, commit))
+	root.AddCommand(newSyncCommand())
 	return root
 }
