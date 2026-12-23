@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/joho/godotenv"
+	"github.com/rm-hull/godx"
 	"github.com/rm-hull/improvmx-log/cmd"
 	"github.com/rm-hull/improvmx-log/internal/logx"
 )
@@ -32,6 +33,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.SetDefault(logger)
+	godx.Diagnostics(logger)
 
 	if err := cmd.NewRootCmd(version, commit).Execute(); err != nil {
 		slog.Error("command failed", "error", err)
