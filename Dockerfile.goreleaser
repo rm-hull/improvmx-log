@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM busybox:1.37 AS data
+FROM --platform=$BUILDPLATFORM busybox:1.38 AS data
 RUN mkdir -p /data && chown 65532:65532 /data
 
 FROM gcr.io/distroless/static:nonroot
