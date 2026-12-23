@@ -2,7 +2,9 @@ package web
 
 import (
 	"database/sql"
+	"embed"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 
@@ -16,7 +18,10 @@ import (
 	healthconfig "github.com/tavsec/gin-healthcheck/config"
 )
 
-func NewServer(db *sql.DB, registry *prometheus.Registry, logger *slog.Logger) (http.Handler, error) {
+//go:embed templates/*.html static/app.css
+var assets embed.FS
+
+func NewServer(db *sql.DB, registry *prometheus.Registry, logger *slog.Logger, version string) (http.Handler, error) {
 	if db == nil {
 		return nil, errors.New("database is nil")
 	}
@@ -51,6 +56,15 @@ func NewServer(db *sql.DB, registry *prometheus.Registry, logger *slog.Logger) (
 	engine.Use(httpMetrics.Instrument())
 	httpMetrics.Use(engine)
 	engine.Group("/api/v1")
+	engine.LoadHTMLFS(http.FS(assets), "templates/*.html")
+	staticFiles, err := fs.Sub(assets, "static")
+	if err != nil {
+		return nil, errors.Wrap(err, "open embedded static files")
+	}
+	engine.StaticFS("/static", http.FS(staticFiles))
+	engine.GET("/", func(c *gin.Context) {
+		c.HTML(http.StatusOK, "index.html", gin.H{"Version": version})
+	})
 	healthConfig := healthconfig.DefaultConfig()
 	healthConfig.HealthPath = "/healthz"
 	healthConfig.Method = http.MethodGet

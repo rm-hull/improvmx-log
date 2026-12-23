@@ -34,3 +34,4 @@ go.work.sum
 # .vscode/
 
 data/
+node_modules/
