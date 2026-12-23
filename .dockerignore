@@ -1,0 +1,7 @@
+.env*
+.git
+*.db
+*.db-*
+data/
+dist/
+node_modules/

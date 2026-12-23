@@ -1,0 +1,15 @@
+services:
+  improvmx-log:
+    image: ghcr.io/rm-hull/improvmx-log:latest
+    restart: unless-stopped
+    environment:
+      TZ: Europe/London
+      IMPROVMX_API_KEY: ${IMPROVMX_API_KEY}
+      IMPROVMX_DOMAINS: ${IMPROVMX_DOMAINS}
+    ports:
+      - "8080:8080"
+    volumes:
+      - improvmx-data:/data
+
+volumes:
+  improvmx-data:

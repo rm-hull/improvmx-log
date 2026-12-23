@@ -1,0 +1,41 @@
+version: 2
+project_name: improvmx-log
+
+builds:
+  - id: default
+    main: .
+    binary: improvmx-log
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.FullCommit}}
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE.md
+
+checksum:
+  name_template: checksums.txt
+
+dockers_v2:
+  - ids:
+      - default
+    dockerfile: Dockerfile.goreleaser
+    images:
+      - ghcr.io/rm-hull/improvmx-log
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .IsPrerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64

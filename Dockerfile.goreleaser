@@ -1,0 +1,20 @@
+FROM --platform=$BUILDPLATFORM busybox:1.37 AS data
+RUN mkdir -p /data && chown 65532:65532 /data
+
+FROM gcr.io/distroless/static:nonroot
+
+ARG TARGETPLATFORM
+
+COPY --from=data --chown=65532:65532 /data /data
+COPY --chown=65532:65532 ${TARGETPLATFORM}/improvmx-log /app/improvmx-log
+
+WORKDIR /app
+USER 65532:65532
+
+ENV DB_PATH=/data/improvmx-log.db GIN_MODE=release
+
+VOLUME /data
+EXPOSE 8080
+ENTRYPOINT ["./improvmx-log"]
+CMD ["run"]
+HEALTHCHECK CMD ["./improvmx-log", "healthcheck"]
